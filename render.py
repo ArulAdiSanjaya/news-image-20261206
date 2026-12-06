@@ -1,333 +1,332 @@
 #!/usr/bin/env python3
-"""Draw the 6 December 2026 world-news front page (1024x1024 PNG).
+"""Draw a one-page newspaper front page for Sunday 6 December 2026.
 
-Deterministic: no clock, no randomness, no network. Running
-`python3 render.py entry.png` twice writes byte-identical files.
-Requires Pillow.
+Data-driven: every story is a dict in STORIES, and one shared routine
+lays out each panel. Icons are tiny vector sketches drawn with Pillow
+primitives, one function per story. Output is a deterministic 1024x1024
+PNG at entry.png, next to this file.
 """
-import math
-import sys
+
+import os
+import textwrap
 
 from PIL import Image, ImageDraw, ImageFont
 
-W, H = 1024, 1024
-MARGIN = 36
-CONTENT = W - 2 * MARGIN  # 952
+CANVAS = (1024, 1024)
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "entry.png")
 
-PAPER = (247, 243, 234)
-INK = (20, 33, 61)
-NAVY = (20, 33, 61)
-NAVY_SOFT = (38, 56, 92)
-STEEL = (126, 155, 184)
-STEEL_LIGHT = (168, 190, 212)
-RED = (180, 35, 24)
-ORANGE = (214, 96, 20)
-GOLD = (201, 162, 39)
-GOLD_DARK = (150, 118, 22)
-CREAM = (255, 253, 247)
-BORDER = (216, 210, 196)
-GREY = (90, 92, 96)
+# --- palette ---------------------------------------------------------------
+INK = (18, 18, 18)
+PAPER = (252, 250, 244)
+RULE = (120, 110, 96)
+FAINT = (90, 86, 76)
+RED = (158, 28, 22)
+BLUE = (28, 62, 120)
+GOLD = (176, 124, 22)
+TEAL = (18, 96, 88)
+SLATE = (52, 66, 84)
 
-SERIF = "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
-SERIF_B = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
-SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-SANS_B = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+FONT_DIRS = [
+    "/usr/share/fonts/truetype/dejavu",
+    "/usr/share/fonts/truetype/liberation",
+    "/usr/share/fonts",
+]
 
 
-def font(path, size):
-    return ImageFont.truetype(path, size)
+def pick_font(bold=False, size=20):
+    names = ["DejaVuSans-Bold.ttf", "DejaVuSans.ttf"] if bold else [
+        "DejaVuSans.ttf", "DejaVuSans-Bold.ttf"]
+    for d in FONT_DIRS:
+        for n in names:
+            p = os.path.join(d, n)
+            if os.path.exists(p):
+                try:
+                    return ImageFont.truetype(p, size)
+                except OSError:
+                    pass
+    return ImageFont.load_default(size=size)
 
 
-def wrap(draw, text, fnt, max_width):
-    """Greedy word wrap; returns a list of lines that fit max_width."""
+def fit_lines(draw, text, font, width, max_lines=None):
+    """Wrap text to pixel width; trim with an ellipsis if it overflows."""
+    words = text.split()
     lines, cur = [], ""
-    for word in text.split(" "):
-        trial = word if not cur else cur + " " + word
-        if draw.textlength(trial, font=fnt) <= max_width:
+    for w in words:
+        trial = (cur + " " + w).strip()
+        if draw.textlength(trial, font=font) <= width:
             cur = trial
         else:
             if cur:
                 lines.append(cur)
-            cur = word
+            cur = w
     if cur:
         lines.append(cur)
+    if max_lines is not None and len(lines) > max_lines:
+        lines = lines[:max_lines]
+        last = lines[-1]
+        while lines and draw.textlength(last + " ...", font=font) > width:
+            last = last.rsplit(" ", 1)[0] if " " in last else last[:-1]
+        lines[-1] = last + " ..."
     return lines
 
 
-def centered(draw, y, text, fnt, fill, x0=MARGIN, x1=W - MARGIN):
-    w = draw.textlength(text, font=fnt)
-    draw.text(((x0 + x1 - w) / 2, y), text, font=fnt, fill=fill)
-    return y + fnt.size
+# --- tiny scene sketches ----------------------------------------------------
 
 
-def draw_columns(draw, x, base_y, scale=1.0):
-    """Courthouse columns with a pediment, in steel blue."""
-    # pediment
-    draw.polygon([(x, base_y - 108 * scale),
-                  (x + 110 * scale, base_y - 138 * scale),
-                  (x + 220 * scale, base_y - 108 * scale)], fill=STEEL)
-    # entablature
-    draw.rectangle([x, base_y - 108 * scale, x + 220 * scale,
-                    base_y - 96 * scale], fill=STEEL)
-    # columns
+def sketch_firing_line(d, x, y, w, h, accent):
+    """A row of riflemen silhouettes against a pale sky."""
+    d.rectangle([x, y, x + w, y + h], fill=(238, 232, 214))
+    d.rectangle([x, y + h * 0.78, x + w, y + h], fill=(206, 196, 172))
+    ground = y + h * 0.78
+    for i in range(5):
+        cx = x + w * (0.12 + 0.19 * i)
+        d.ellipse([cx - 7, ground - 46, cx + 7, ground - 32], fill=INK)
+        d.polygon([(cx - 9, ground - 32), (cx + 9, ground - 32),
+                   (cx + 6, ground), (cx - 6, ground)], fill=INK)
+        d.line([cx + 6, ground - 38, cx + 26, ground - 50],
+               fill=INK, width=4)
+    d.ellipse([x + w * 0.78, ground - 58, x + w * 0.78 + 12,
+               ground - 46], fill=accent)
+    d.polygon([(x + w * 0.78, ground - 46), (x + w * 0.78 + 12, ground - 46),
+               (x + w * 0.78 + 9, ground), (x + w * 0.78 + 3, ground)],
+              fill=accent)
+
+
+def sketch_mine_gate(d, x, y, w, h, accent):
+    """A desert mountain with a fenced mine gate in front."""
+    d.rectangle([x, y, x + w, y + h], fill=(240, 226, 198))
+    d.polygon([(x, y + h), (x + w * 0.35, y + h * 0.18),
+               (x + w * 0.62, y + h), ], fill=(196, 158, 104))
+    d.polygon([(x + w * 0.45, y + h), (x + w * 0.75, y + h * 0.08),
+               (x + w, y + h)], fill=(172, 134, 84))
+    d.rectangle([x + w * 0.30, y + h * 0.55, x + w * 0.70, y + h],
+                fill=(120, 96, 66))
+    d.rectangle([x + w * 0.42, y + h * 0.66, x + w * 0.58, y + h],
+                fill=accent)
     for i in range(4):
-        cx = x + (22 + i * 58) * scale
-        draw.rectangle([cx, base_y - 96 * scale, cx + 16 * scale,
-                        base_y - 12 * scale], fill=STEEL_LIGHT)
-    # steps
-    draw.rectangle([x - 8 * scale, base_y - 12 * scale,
-                    x + 228 * scale, base_y], fill=STEEL)
+        bx = x + w * (0.34 + 0.09 * i)
+        d.line([bx, y + h * 0.55, bx, y + h], fill=(60, 48, 32), width=2)
+    d.ellipse([x + w * 0.82, y + h * 0.10, x + w * 0.94, y + h * 0.22],
+              fill=(250, 214, 130))
 
 
-def draw_scales(draw, cx, cy):
-    """Scales of justice, gold on navy."""
-    # post
-    draw.rectangle([cx - 4, cy - 62, cx + 4, cy + 62], fill=GOLD)
-    # finial
-    draw.ellipse([cx - 8, cy - 76, cx + 8, cy - 60], fill=GOLD)
-    # beam
-    draw.line([cx - 62, cy - 52, cx + 62, cy - 52], fill=GOLD, width=5)
-    # base
-    draw.rectangle([cx - 30, cy + 62, cx + 30, cy + 70], fill=GOLD)
-    for side in (-1, 1):
-        px = cx + side * 62
-        # strings
-        draw.line([px, cy - 52, px - 18, cy - 6], fill=GOLD, width=2)
-        draw.line([px, cy - 52, px + 18, cy - 6], fill=GOLD, width=2)
-        # pan
-        draw.pieslice([px - 22, cy - 8, px + 22, cy + 18],
-                      start=0, end=180, fill=GOLD)
+def sketch_tunnel_smoke(d, x, y, w, h, accent):
+    """A tunnel mouth with smoke curling out."""
+    d.rectangle([x, y, x + w, y + h], fill=(226, 228, 232))
+    d.polygon([(x, y + h), (x + w * 0.5, y + h * 0.12),
+               (x + w, y + h)], fill=(168, 176, 186))
+    d.pieslice([x + w * 0.28, y + h * 0.30, x + w * 0.72, y + h * 1.05],
+               180, 360, fill=(30, 30, 34))
+    d.ellipse([x + w * 0.42, y + h * 0.22, x + w * 0.58, y + h * 0.34],
+              fill=(200, 200, 204))
+    d.ellipse([x + w * 0.50, y + h * 0.10, x + w * 0.66, y + h * 0.24],
+              fill=(216, 216, 220))
+    d.ellipse([x + w * 0.58, y + h * 0.02, x + w * 0.74, y + h * 0.14],
+              fill=(232, 232, 236))
+    d.rectangle([x + w * 0.44, y + h * 0.72, x + w * 0.56, y + h * 0.86],
+              fill=accent)
+    d.line([x, y + h * 0.88, x + w, y + h * 0.88], fill=(90, 94, 100),
+           width=3)
 
 
-def draw_clock(draw, cx, cy, r=62):
-    """Clock face showing 1:17, steel on navy."""
-    draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=CREAM,
-                 outline=STEEL_LIGHT, width=4)
-    # ticks at 12, 3, 6, 9
-    for ang, ln in ((0, 10), (90, 10), (180, 10), (270, 10)):
-        a = math.radians(ang - 90)
-        x0 = cx + (r - ln) * math.cos(a)
-        y0 = cy + (r - ln) * math.sin(a)
-        x1 = cx + (r - 3) * math.cos(a)
-        y1 = cy + (r - 3) * math.sin(a)
-        draw.line([x0, y0, x1, y1], fill=NAVY, width=3)
-    # minute hand to 17 minutes (102 degrees clockwise from 12)
-    a = math.radians(102 - 90)
-    draw.line([cx, cy, cx + (r - 14) * math.cos(a),
-               cy + (r - 14) * math.sin(a)], fill=NAVY, width=4)
-    # hour hand just past 1 (about 38 degrees from vertical)
-    a = math.radians(-52)
-    draw.line([cx, cy, cx + (r - 26) * math.cos(a),
-               cy + (r - 26) * math.sin(a)], fill=RED, width=5)
-    draw.ellipse([cx - 5, cy - 5, cx + 5, cy + 5], fill=NAVY)
+def sketch_jet_rescue(d, x, y, w, h, accent):
+    """A jet over waves, with a small rescue boat below."""
+    d.rectangle([x, y, x + w, y + h], fill=(214, 230, 240))
+    for i, yy in enumerate((0.62, 0.74, 0.86)):
+        d.arc([x - 20 + i * 30, y + h * yy, x + w * 0.5 + i * 30,
+               y + h * (yy + 0.22)], 200, 340, fill=(120, 160, 190),
+              width=3)
+    d.polygon([(x + w * 0.14, y + h * 0.36), (x + w * 0.52, y + h * 0.30),
+               (x + w * 0.84, y + h * 0.34), (x + w * 0.52, y + h * 0.40),
+               (x + w * 0.14, y + h * 0.40)], fill=SLATE)
+    d.polygon([(x + w * 0.50, y + h * 0.30), (x + w * 0.56, y + h * 0.14),
+               (x + w * 0.62, y + h * 0.31)], fill=SLATE)
+    d.polygon([(x + w * 0.50, y + h * 0.40), (x + w * 0.56, y + h * 0.54),
+               (x + w * 0.62, y + h * 0.39)], fill=SLATE)
+    d.ellipse([x + w * 0.60, y + h * 0.28, x + w * 0.68, y + h * 0.34],
+              fill=(200, 220, 235))
+    bx, by = x + w * 0.62, y + h * 0.74
+    d.polygon([(bx, by), (bx + 52, by), (bx + 44, by + 14),
+               (bx + 8, by + 14)], fill=accent)
+    d.rectangle([bx + 12, by - 12, bx + 30, by], fill=accent)
 
 
-def draw_mine(draw, cx, cy, s=96):
-    """A mine entrance: dark arch cut into a mountain, gold nuggets.
+ICONS = {
+    "firing_line": sketch_firing_line,
+    "mine_gate": sketch_mine_gate,
+    "tunnel_smoke": sketch_tunnel_smoke,
+    "jet_rescue": sketch_jet_rescue,
+}
 
-    The first version crossed two pickaxe handles over the whole
-    mountain, which read as an X cancelling the mountain instead of
-    a mine. The picks are gone; gold nuggets at the foot say
-    "copper-gold mine" on their own.
-    """
-    # mountain
-    draw.polygon([(cx - 52, cy + 34), (cx, cy - 46), (cx + 52, cy + 34)],
-                 fill=NAVY)
-    # snow cap
-    draw.polygon([(cx - 14, cy - 22), (cx, cy - 46), (cx + 14, cy - 22),
-                  (cx + 6, cy - 14), (cx - 6, cy - 14)],
-                 fill=CREAM)
-    # mine entrance arch
-    draw.pieslice([cx - 20, cy - 6, cx + 20, cy + 34], start=180,
-                  end=360, fill=(12, 12, 14))
-    draw.rectangle([cx - 20, cy + 14, cx + 20, cy + 34], fill=(12, 12, 14))
-    # timber frame around the arch
-    draw.arc([cx - 26, cy - 12, cx + 26, cy + 34], start=180, end=360,
-             fill=GOLD_DARK, width=4)
-    # gold nuggets at the foot of the mountain
-    for nx, ny, r in ((-40, 26, 9), (40, 28, 7), (30, 16, 5)):
-        draw.ellipse([cx + nx - r, cy + ny - r, cx + nx + r,
-                      cy + ny + r], fill=GOLD, outline=GOLD_DARK,
-                     width=2)
+# --- story data ------------------------------------------------------------
 
+STORIES = [
+    {
+        "kicker": "TEXAS  •  LEAD",
+        "headline": "Firing squad ends 65-year wait",
+        "body": ("Former Army Maj. Nidal Hasan was executed by a 14-member "
+                 "firing squad at Fort Hood on Saturday, pronounced dead "
+                 "at 1:17 p.m. CT — the first US military execution since "
+                 "1961. Hasan killed 13 in the 2009 attack on the base."),
+        "icon": "firing_line",
+        "accent": RED,
+    },
+    {
+        "kicker": "PAKISTAN",
+        "headline": "Mine attack kills 8, hostages freed",
+        "body": ("Gunmen rammed an explosives-packed vehicle into Barrick's "
+                 "Reko Diq copper-gold mine, taking about 30 workers "
+                 "hostage. Eight were killed; all seven gunmen died and "
+                 "14 were wounded."),
+        "icon": "mine_gate",
+        "accent": GOLD,
+    },
+    {
+        "kicker": "CHINA",
+        "headline": "Tunnel fire kills 26 in Fujian",
+        "body": ("A truck tyre caught fire in the Jikeng Tunnel late "
+                 "Friday, igniting plastic goods; thick smoke trapped a "
+                 "bus carrying about 40 people behind it. The driver was "
+                 "detained."),
+        "icon": "tunnel_smoke",
+        "accent": SLATE,
+    },
+    {
+        "kicker": "STRAIT OF HORMUZ",
+        "headline": "F-16 down; pilot saved at sea",
+        "body": ("A US Air Force F-16 went down near the Strait of Hormuz "
+                 "on Friday. The pilot ejected off Oman and was rescued "
+                 "by an unmanned Saronic Corsair drone boat, in good "
+                 "condition. The cause is under investigation."),
+        "icon": "jet_rescue",
+        "accent": TEAL,
+    },
+]
 
-def draw_tunnel_fire(draw, cx, cy, s=96):
-    """A road tunnel mouth with flames and smoke inside."""
-    # tunnel mouth (arch)
-    draw.pieslice([cx - 48, cy - 40, cx + 48, cy + 40], start=180,
-                  end=360, fill=NAVY)
-    draw.rectangle([cx - 48, cy, cx + 48, cy + 40], fill=NAVY)
-    # inner opening
-    draw.pieslice([cx - 34, cy - 26, cx + 34, cy + 40], start=180,
-                  end=360, fill=(12, 12, 14))
-    draw.rectangle([cx - 34, cy + 8, cx + 34, cy + 40], fill=(12, 12, 14))
-    # flames rising from the base of the opening
-    draw.polygon([(cx - 26, cy + 40), (cx - 30, cy + 8),
-                  (cx - 16, cy + 22), (cx - 10, cy - 6),
-                  (cx - 2, cy + 14), (cx + 6, cy - 12),
-                  (cx + 12, cy + 10), (cx + 24, cy + 2),
-                  (cx + 26, cy + 40)], fill=ORANGE)
-    draw.polygon([(cx - 12, cy + 40), (cx - 10, cy + 18),
-                  (cx - 2, cy + 28), (cx + 4, cy + 12),
-                  (cx + 12, cy + 40)], fill=RED)
-    # smoke curls above the arch
-    for ox, oy, r in ((-24, -48, 9), (0, -56, 11), (24, -48, 9)):
-        draw.ellipse([cx + ox - r, cy + oy - r, cx + ox + r,
-                      cy + oy + r], fill=GREY)
+TICKER = [
+    "Trump names UN envoy Mike Waltz as next White House press secretary from 1 Jan 2027",
+    "Chess: World Championship Game 10 today in Geneva — Sindarov leads Gukesh 5.5–3.5",
+    "Saudi-led coalition strikes the Houthis after threats against Riyadh",
+    "UK spy chief: over 600,000 Russian troops killed in Ukraine",
+]
 
-
-def draw_jet_rescue(draw, cx, cy, s=96):
-    """A jet diving over waves, with a small drone boat below."""
-    # jet silhouette, nose down-right
-    draw.polygon([(cx - 44, cy - 26), (cx + 40, cy + 6),
-                  (cx - 44, cy - 10)], fill=NAVY)
-    draw.polygon([(cx - 30, cy - 22), (cx - 6, cy - 44),
-                  (cx + 2, cy - 20)], fill=NAVY)
-    draw.polygon([(cx - 34, cy - 12), (cx - 16, cy + 6),
-                  (cx - 26, cy - 8)], fill=NAVY)
-    # tail fin
-    draw.polygon([(cx - 44, cy - 26), (cx - 52, cy - 40),
-                  (cx - 34, cy - 22)], fill=NAVY)
-    # ejection puffs trailing the jet
-    for ox, oy, r in ((-52, -14, 5), (-60, -6, 4)):
-        draw.ellipse([cx + ox - r, cy + oy - r, cx + ox + r,
-                      cy + oy + r], fill=STEEL_LIGHT)
-    # waves
-    for wy in (cy + 26, cy + 38):
-        draw.arc([cx - 48, wy - 8, cx - 8, wy + 8], start=0, end=180,
-                 fill=STEEL, width=3)
-        draw.arc([cx + 4, wy - 8, cx + 44, wy + 8], start=0, end=180,
-                 fill=STEEL, width=3)
-    # drone boat: small hull with a mast, riding the waves
-    bx, by = cx + 6, cy + 30
-    draw.polygon([(bx - 20, by), (bx + 20, by), (bx + 12, by + 10),
-                  (bx - 12, by + 10)], fill=RED)
-    draw.line([bx, by, bx, by - 16], fill=NAVY, width=3)
-    draw.ellipse([bx - 3, by - 20, bx + 3, by - 14], fill=NAVY)
+SOURCES = ("Sources: CNN, AP, Reuters, USA Today, WSJ, CBS, Xinhua, AFP, "
+           "Chess.com, FIDE  •  Events of 4–6 Dec 2026, as reported")
 
 
-def panel(draw, x, y, w, h, tag, tag_color, headline, body, icon):
-    draw.rectangle([x, y, x + w, y + h], fill=CREAM, outline=BORDER,
-                   width=2)
-    draw.rectangle([x, y, x + w, y + 7], fill=tag_color)
-    f_tag = font(SANS_B, 15)
-    draw.text((x + 16, y + 18), tag, font=f_tag, fill=tag_color)
-    # icon zone
-    icon(draw, x + w // 2, y + 100, 84)
-    # headline, up to 2 lines
-    f_head = font(SERIF_B, 22)
-    lines = wrap(draw, headline, f_head, w - 32)
-    hy = y + 150
-    for line in lines[:2]:
-        draw.text((x + 16, hy), line, font=f_head, fill=INK)
-        hy += 28
-    # body, up to 4 lines
-    f_body = font(SANS, 15)
-    blines = wrap(draw, body, f_body, w - 32)
-    by = hy + 8
-    for line in blines[:4]:
-        draw.text((x + 16, by), line, font=f_body, fill=(38, 38, 38))
-        by += 19
+# --- layout ----------------------------------------------------------------
+
+def draw_panel(d, box, story, fonts):
+    """One story panel: kicker rule, headline, body, icon sketch."""
+    x0, y0, x1, y1 = box
+    pad = 14
+    d.rectangle([x0, y0, x1, y1], outline=RULE, width=2)
+    d.rectangle([x0, y0, x1, y0 + 4], fill=story["accent"])
+    cy = y0 + 16
+    d.text((x0 + pad, cy), story["kicker"], font=fonts["kicker"],
+           fill=story["accent"])
+    cy += 26
+    head_lines = fit_lines(d, story["headline"], fonts["head"],
+                           x1 - x0 - 2 * pad, max_lines=2)
+    for ln in head_lines:
+        d.text((x0 + pad, cy), ln, font=fonts["head"], fill=INK)
+        cy += 30
+    cy += 4
+    body_lines = fit_lines(d, story["body"], fonts["body"],
+                           x1 - x0 - 2 * pad, max_lines=7)
+    for ln in body_lines:
+        d.text((x0 + pad, cy), ln, font=fonts["body"], fill=INK)
+        cy += 20
+    icon_h = y1 - cy - 10
+    if icon_h > 40:
+        ICONS[story["icon"]](d, x0 + pad, cy, x1 - x0 - 2 * pad,
+                             icon_h, story["accent"])
 
 
 def main():
-    out_path = sys.argv[1] if len(sys.argv) > 1 else "entry.png"
-    img = Image.new("RGB", (W, H), PAPER)
+    img = Image.new("RGB", CANVAS, PAPER)
     d = ImageDraw.Draw(img)
+    fonts = {
+        "mast": pick_font(bold=True, size=64),
+        "date": pick_font(bold=True, size=22),
+        "kicker": pick_font(bold=True, size=17),
+        "head": pick_font(bold=True, size=26),
+        "lead_head": pick_font(bold=True, size=34),
+        "body": pick_font(bold=False, size=16),
+        "lead_body": pick_font(bold=False, size=19),
+        "tick": pick_font(bold=False, size=17),
+        "foot": pick_font(bold=False, size=15),
+    }
+    W, H = CANVAS
+    mx = 28
 
-    # ---- masthead ----
-    y = 26
-    y = centered(d, y, "THE WORLD IN ONE DAY", font(SERIF_B, 58), INK)
-    d.line([MARGIN, 96, W - MARGIN, 96], fill=INK, width=2)
-    y = centered(d, 106, "SUNDAY  \u00b7  6 DECEMBER 2026",
-                 font(SANS_B, 24), RED)
-    d.line([MARGIN, 142, W - MARGIN, 142], fill=INK, width=2)
+    # masthead
+    title = "THE WORLD TODAY"
+    tw = d.textlength(title, font=fonts["mast"])
+    d.text(((W - tw) / 2, 18), title, font=fonts["mast"], fill=INK)
+    d.line([mx, 100, W - mx, 100], fill=INK, width=3)
+    d.line([mx, 106, W - mx, 106], fill=INK, width=1)
+    dateline = "Sunday 6 December 2026  •  The day's news in one picture"
+    dw = d.textlength(dateline, font=fonts["date"])
+    d.text(((W - dw) / 2, 116), dateline, font=fonts["date"], fill=RED)
 
-    # ---- lead kicker + headline + deck ----
-    y = centered(d, 156, "FORT HOOD, TEXAS  \u00b7  THE EXECUTION",
-                 font(SANS_B, 16), RED)
-    y = centered(d, 180, "EXECUTED BY FIRING SQUAD",
-                 font(SERIF_B, 46), INK)
-    deck = ("Nidal Hasan dies at 1:17 p.m. CT on Saturday \u2014 the "
-            "first US military")
-    deck2 = ("execution since 1961, the first by firing squad "
-             "since 1945.")
-    centered(d, 238, deck, font(SANS, 19), (38, 38, 38))
-    centered(d, 262, deck2, font(SANS, 19), (38, 38, 38))
+    # lead story: wide panel with a big sketch on the right
+    lead = STORIES[0]
+    lx0, ly0, lx1, ly1 = mx, 152, W - mx, 452
+    d.rectangle([lx0, ly0, lx1, ly1], outline=RULE, width=2)
+    d.rectangle([lx0, ly0, lx1, ly0 + 5], fill=lead["accent"])
+    tx = lx0 + 18
+    d.text((tx, ly0 + 18), lead["kicker"], font=fonts["kicker"],
+           fill=lead["accent"])
+    hy = ly0 + 48
+    for ln in fit_lines(d, lead["headline"], fonts["lead_head"], 560,
+                        max_lines=2):
+        d.text((tx, hy), ln, font=fonts["lead_head"], fill=INK)
+        hy += 42
+    by = hy + 10
+    for ln in fit_lines(d, lead["body"], fonts["lead_body"], 560,
+                        max_lines=7):
+        d.text((tx, by), ln, font=fonts["lead_body"], fill=INK)
+        by += 27
+    ICONS[lead["icon"]](d, lx0 + 600, ly0 + 48, lx1 - lx0 - 618,
+                        ly1 - ly0 - 66, lead["accent"])
 
-    # ---- lead illustration panel ----
-    px0, py0, px1, py1 = MARGIN, 296, W - MARGIN, 540
-    d.rounded_rectangle([px0, py0, px1, py1], radius=10, fill=NAVY)
-    draw_columns(d, px0 + 48, py1 - 56, scale=0.9)
-    draw_scales(d, px0 + 476, (py0 + py1) // 2 - 4)
-    draw_clock(d, px0 + 780, (py0 + py1) // 2 - 10)
-    # clock label, clear of the clock face
-    clf = font(SANS_B, 16)
-    clabel = "1:17 P.M. CT"
-    cw = d.textlength(clabel, font=clf)
-    d.text((px0 + 780 - cw / 2, py1 - 52), clabel, font=clf,
-           fill=STEEL_LIGHT)
-    # tag, bottom-left inside the panel (clear of the columns)
-    tag = "EXECUTED SATURDAY \u00b7 1:17 P.M. CT"
-    tf = font(SANS_B, 14)
-    tw = d.textlength(tag, font=tf)
-    d.rounded_rectangle([px0 + 18, py1 - 46, px0 + 34 + tw, py1 - 16],
-                        radius=6, fill=RED)
-    d.text((px0 + 26, py1 - 40), tag, font=tf, fill=(255, 255, 255))
-    # caption under the panel
-    cap = ("Hasan, 56, killed 13 and wounded 32 in the 2009 attack "
-           "on the base.")
-    cap2 = ("The Supreme Court refused his last appeal less than an "
-           "hour before.")
-    centered(d, 552, cap, font(SERIF, 16), GREY)
-    centered(d, 574, cap2, font(SERIF, 16), GREY)
-
-    # ---- three story panels ----
-    py = 600
-    ph = 292
-    pw = 304
+    # three story columns
     gap = 16
-    panel(d, MARGIN, py, pw, ph, "PAKISTAN", RED,
-          "MINE ATTACK KILLS 8",
-          "BLF gunmen storm Barrick\u2019s Reko Diq mine, taking "
-          "about 30 hostage. 8 dead \u2014 1 Australian, 2 South "
-          "Africans; all 7 gunmen killed.",
-          draw_mine)
-    panel(d, MARGIN + pw + gap, py, pw, ph, "CHINA", NAVY,
-          "TUNNEL FIRE KILLS 26",
-          "A truck tyre catches fire in Fujian\u2019s Jikeng "
-          "Tunnel late Friday; smoke traps a bus behind it. "
-          "22 die at the scene, 4 later in hospital.",
-          draw_tunnel_fire)
-    panel(d, MARGIN + 2 * (pw + gap), py, pw, ph, "HORMUZ", GOLD_DARK,
-          "F-16 DOWN NEAR HORMUZ",
-          "Pilot ejects and is rescued by an unmanned drone "
-          "boat, in good shape. Cause under investigation: US "
-          "officials suspect a missile.",
-          draw_jet_rescue)
+    col_w = (W - 2 * mx - 2 * gap) // 3
+    top, bot = 468, 796
+    for i, story in enumerate(STORIES[1:]):
+        x0 = mx + i * (col_w + gap)
+        draw_panel(d, (x0, top, x0 + col_w, bot), story, fonts)
 
-    # ---- ticker ----
-    ty0, ty1 = 902, 954
-    d.rounded_rectangle([MARGIN, ty0, W - MARGIN, ty1], radius=8, fill=RED)
-    t1 = ("ALSO TODAY  \u00b7  Trump names Mike Waltz press secretary, "
-          "starting 1 Jan")
-    t2 = ("Chess: Game 10 today, Sindarov leads Gukesh 5\u20133.5  "
-          "\u00b7  Saudi coalition strikes Houthis")
-    centered(d, ty0 + 7, t1, font(SANS_B, 15), (255, 255, 255))
-    centered(d, ty0 + 29, t2, font(SANS, 15), (255, 255, 255))
+    # also-today ticker
+    ty0, ty1 = 812, 934
+    d.rectangle([mx, ty0, W - mx, ty1], outline=RULE, width=2)
+    d.rectangle([mx, ty0, mx + 150, ty1], fill=INK)
+    d.text((mx + 16, ty0 + 12), "ALSO TODAY", font=fonts["kicker"],
+           fill=PAPER)
+    d.text((mx + 16, ty0 + 40), "4–5 Dec", font=fonts["tick"],
+           fill=(200, 196, 186))
+    tx = mx + 168
+    ty = ty0 + 12
+    for item in TICKER:
+        for ln in fit_lines(d, "•  " + item, fonts["tick"],
+                            W - mx - tx - 14, max_lines=1):
+            d.text((tx, ty), ln, font=fonts["tick"], fill=INK)
+            ty += 26
 
-    # ---- footer ----
-    centered(d, 966,
-             "Sources: CNN \u00b7 Reuters \u00b7 AP \u00b7 WSJ \u00b7 USA "
-             "Today \u00b7 CCTV \u00b7 CBS",
-             font(SANS, 13), GREY)
-    centered(d, 986,
-             "All stories first reported on, or happening on, "
-             "Sunday 6 December 2026.",
-             font(SANS, 12), GREY)
+    # sources footer
+    fy = 952
+    d.line([mx, fy, W - mx, fy], fill=RULE, width=1)
+    fw = d.textlength(SOURCES, font=fonts["foot"])
+    d.text(((W - fw) / 2, fy + 10), SOURCES, font=fonts["foot"],
+           fill=FAINT)
+    d.text((mx, fy + 34), "Drawn from wire reports — no photograph, "
+           "no claim beyond what was reported.",
+           font=fonts["foot"], fill=FAINT)
 
-    img.save(out_path, format="PNG")
-    print(f"wrote {out_path} ({img.size[0]}x{img.size[1]})")
+    img.save(OUT, format="PNG", optimize=True)
+    print("wrote", OUT, os.path.getsize(OUT), "bytes")
 
 
 if __name__ == "__main__":
