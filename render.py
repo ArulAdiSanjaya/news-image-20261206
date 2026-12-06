@@ -123,7 +123,13 @@ def draw_clock(draw, cx, cy, r=62):
 
 
 def draw_mine(draw, cx, cy, s=96):
-    """A mine entrance: dark arch cut into a mountain, crossed picks."""
+    """A mine entrance: dark arch cut into a mountain, gold nuggets.
+
+    The first version crossed two pickaxe handles over the whole
+    mountain, which read as an X cancelling the mountain instead of
+    a mine. The picks are gone; gold nuggets at the foot say
+    "copper-gold mine" on their own.
+    """
     # mountain
     draw.polygon([(cx - 52, cy + 34), (cx, cy - 46), (cx + 52, cy + 34)],
                  fill=NAVY)
@@ -138,9 +144,11 @@ def draw_mine(draw, cx, cy, s=96):
     # timber frame around the arch
     draw.arc([cx - 26, cy - 12, cx + 26, cy + 34], start=180, end=360,
              fill=GOLD_DARK, width=4)
-    # crossed pickaxe handles above the arch
-    draw.line([cx - 34, cy + 30, cx + 34, cy - 22], fill=GOLD, width=4)
-    draw.line([cx + 34, cy + 30, cx - 34, cy - 22], fill=GOLD, width=4)
+    # gold nuggets at the foot of the mountain
+    for nx, ny, r in ((-40, 26, 9), (40, 28, 7), (30, 16, 5)):
+        draw.ellipse([cx + nx - r, cy + ny - r, cx + nx + r,
+                      cy + ny + r], fill=GOLD, outline=GOLD_DARK,
+                     width=2)
 
 
 def draw_tunnel_fire(draw, cx, cy, s=96):
@@ -281,9 +289,9 @@ def main():
     gap = 16
     panel(d, MARGIN, py, pw, ph, "PAKISTAN", RED,
           "MINE ATTACK KILLS 8",
-          "BLF gunmen storm Barrick\u2019s Reko Diq copper-gold "
-          "mine, take about 30 hostage. One Australian and two "
-          "South Africans among the dead; all 7 gunmen killed.",
+          "BLF gunmen storm Barrick\u2019s Reko Diq mine, taking "
+          "about 30 hostage. 8 dead \u2014 1 Australian, 2 South "
+          "Africans; all 7 gunmen killed.",
           draw_mine)
     panel(d, MARGIN + pw + gap, py, pw, ph, "CHINA", NAVY,
           "TUNNEL FIRE KILLS 26",
